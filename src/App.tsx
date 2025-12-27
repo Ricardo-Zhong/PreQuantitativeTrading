@@ -189,6 +189,8 @@ const CurrencyTracker = () => {
   const [historicalData, setHistoricalData] = useState({});
   // 新增状态：控制详情弹窗
   const [selectedCurrency, setSelectedCurrency] = useState(null);
+  // [新增] 用于控制切换时间刻度时的过渡状态
+  const [isSwitchingRange, setIsSwitchingRange] = useState(false);
 
   // 自动注入 Tailwind CSS
   useEffect(() => {
@@ -212,13 +214,24 @@ const CurrencyTracker = () => {
     return date.toISOString().split('T')[0];
   };
 
+  // [新增] 处理时间切换的函数，增加人为延迟以优化体验
+  const handleTimeRangeChange = (newRange) => {
+    if (newRange === timeRange) return;
+    
+    setIsSwitchingRange(true);
+    // 模拟300ms的计算/加载延迟，提供视觉缓冲
+    setTimeout(() => {
+      setTimeRange(newRange);
+      setIsSwitchingRange(false);
+    }, 300);
+  };
+
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
       
       try {
-        // [修改] 获取 370 天的数据，以支持"1年"的时间范围
         const startDate = getPastDate(370); 
         const targets = currencies.filter(c => c !== baseCurrency).join(',');
         const url = `https://api.frankfurter.app/${startDate}..?from=${baseCurrency}&to=${targets}`;
@@ -259,23 +272,26 @@ const CurrencyTracker = () => {
 
   const getCurrencyStats = (currencyCode) => {
     const history = historicalData[currencyCode];
-    // 修改：使用 <= 1 替代 < 2
     if (!history || history.length <= 1) return null;
 
     const current = history[history.length - 1]; 
     let previous;
     const totalPoints = history.length;
     
-    // [修改] 涨跌幅对比逻辑
+    let sliceDays = 30; 
+
     if (timeRange === '1D') {
       previous = history[totalPoints - 2];
+      sliceDays = 5; 
     } else if (timeRange === '1W') {
-      previous = history[Math.max(0, totalPoints - 6)]; // 约5个交易日
+      previous = history[Math.max(0, totalPoints - 6)]; 
+      sliceDays = 7; 
     } else if (timeRange === '1M') {
-      previous = history[Math.max(0, totalPoints - 22)]; // 约21个交易日
+      previous = history[Math.max(0, totalPoints - 22)]; 
+      sliceDays = 30; 
     } else {
-      // 1Y (默认最远的数据，约一年前)
       previous = history[0]; 
+      sliceDays = 365; 
     }
 
     if (!previous) previous = current;
@@ -283,9 +299,6 @@ const CurrencyTracker = () => {
     const change = current.value - previous.value;
     const percentChange = ((change / previous.value) * 100).toFixed(2);
     const trend = change >= 0 ? 'up' : 'down';
-    
-    // [修改] Sparkline 数据切片逻辑
-    const sliceDays = timeRange === '1Y' ? 365 : 30;
     const chartData = history.slice(-sliceDays).map(h => h.value);
 
     return {
@@ -296,56 +309,92 @@ const CurrencyTracker = () => {
       trend,
       date: current.date,
       chartData,
-      fullHistory: history // 传递完整数据给详情页
+      fullHistory: history 
     };
   };
 
   const CurrencyCard = ({ targetCurrency }) => {
+    // [修改] 如果正在切换时间（或初始加载），显示骨架屏
+    if (loading || isSwitchingRange) {
+      return (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 h-[140px] flex flex-col justify-between animate-pulse">
+          <div className="flex justify-between items-start">
+            <div className="flex gap-3">
+              <div className="w-10 h-10 bg-gray-200 rounded-lg"></div>
+              <div className="space-y-2">
+                <div className="w-20 h-4 bg-gray-200 rounded"></div>
+                <div className="w-24 h-8 bg-gray-200 rounded"></div>
+              </div>
+            </div>
+            <div className="w-16 h-6 bg-gray-200 rounded"></div>
+          </div>
+          <div className="flex justify-between items-end">
+            <div className="space-y-1">
+               <div className="w-12 h-3 bg-gray-200 rounded"></div>
+               <div className="w-16 h-3 bg-gray-200 rounded"></div>
+            </div>
+            <div className="w-28 h-10 bg-gray-200 rounded"></div>
+          </div>
+        </div>
+      );
+    }
+
     const stats = getCurrencyStats(targetCurrency);
-    if (!stats) return <div className="h-32 bg-gray-100 rounded-lg animate-pulse"></div>;
+    if (!stats) return <div className="h-[140px] bg-gray-100 rounded-lg animate-pulse"></div>;
 
     const isPositive = stats.trend === 'up';
     const colorClass = isPositive ? 'text-green-600' : 'text-red-600';
     const bgColorClass = isPositive ? 'bg-green-50' : 'bg-red-50';
 
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 hover:shadow-md transition-shadow duration-200 group relative">
-        <div className="flex justify-between items-start mb-4">
-          <div className="flex items-center gap-3">
-            <div className={`p-2 rounded-lg ${bgColorClass}`}>
-              <DollarSign className={`w-6 h-6 ${colorClass}`} />
+      <div 
+        className="bg-white rounded-xl shadow-sm border border-gray-200 p-5 hover:shadow-md transition-shadow duration-200 group relative"
+      >
+        {/* [新增] 添加 key 和动画类，实现平滑的淡入上浮效果 */}
+        <div key={timeRange} className="animate-[fadeUp_0.4s_ease-out]">
+          <div className="flex justify-between items-start mb-4">
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-lg ${bgColorClass}`}>
+                <DollarSign className={`w-6 h-6 ${colorClass}`} />
+              </div>
+              <div>
+                <h3 className="text-gray-500 text-sm font-medium">
+                  {baseCurrency} / {targetCurrency}
+                </h3>
+                <p className="text-2xl font-bold text-gray-900">{stats.current}</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-gray-500 text-sm font-medium">
-                {baseCurrency} / {targetCurrency}
-              </h3>
-              <p className="text-2xl font-bold text-gray-900">{stats.current}</p>
+            <div className={`flex items-center ${colorClass} text-sm font-bold px-2 py-1 rounded bg-opacity-10`}>
+              {isPositive ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+              <span className="ml-1">{stats.percentChange}%</span>
             </div>
           </div>
-          <div className={`flex items-center ${colorClass} text-sm font-bold px-2 py-1 rounded bg-opacity-10`}>
-            {isPositive ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-            <span className="ml-1">{stats.percentChange}%</span>
-          </div>
-        </div>
 
-        <div className="flex justify-between items-end">
-          <div className="text-xs text-gray-400">
-            {/* [修改] 底部标签显示逻辑 */}
-            <p>{timeRange === '1D' ? '上日' : timeRange === '1W' ? '上周' : timeRange === '1M' ? '上月' : '去年'}对比</p>
-            <p>{stats.date}</p>
-          </div>
-          <div 
-            className="pb-1 cursor-pointer hover:opacity-80 transition-opacity relative"
-            onClick={() => setSelectedCurrency(targetCurrency)}
-            title="点击查看详细图表"
-          >
-             {/* 浮动的放大镜提示 */}
-             <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-white/50 backdrop-blur-[1px]">
-                <ZoomIn className="text-blue-600 w-6 h-6" />
-             </div>
-             <Sparkline data={stats.chartData} color={isPositive ? '#16a34a' : '#dc2626'} />
+          <div className="flex justify-between items-end">
+            <div className="text-xs text-gray-400">
+              <p>{timeRange === '1D' ? '上日' : timeRange === '1W' ? '上周' : timeRange === '1M' ? '上月' : '去年'}对比</p>
+              <p>{stats.date}</p>
+            </div>
+            <div 
+              className="pb-1 cursor-pointer hover:opacity-80 transition-opacity relative"
+              onClick={() => setSelectedCurrency(targetCurrency)}
+              title="点击查看详细图表"
+            >
+               <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-white/50 backdrop-blur-[1px]">
+                  <ZoomIn className="text-blue-600 w-6 h-6" />
+               </div>
+               <Sparkline data={stats.chartData} color={isPositive ? '#16a34a' : '#dc2626'} />
+            </div>
           </div>
         </div>
+        
+        {/* 定义内联样式动画 */}
+        <style>{`
+          @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+        `}</style>
       </div>
     );
   };
@@ -359,7 +408,7 @@ const CurrencyTracker = () => {
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2 text-gray-900">
               <Activity className="text-blue-600" />
-              全球汇率看板
+              汇率看板
             </h1>
             <p className="text-gray-500 text-sm mt-1">
               追踪 USD, CNY, AUD 实时汇率与历史波动
@@ -395,11 +444,11 @@ const CurrencyTracker = () => {
         {/* Filters */}
         <div className="flex justify-end">
           <div className="inline-flex bg-white rounded-lg shadow-sm border border-gray-200 p-1">
-            {/* [修改] 添加 1Y 选项 */}
             {['1D', '1W', '1M', '1Y'].map((range) => (
               <button
                 key={range}
-                onClick={() => setTimeRange(range)}
+                // [修改] 使用新的处理函数 handleTimeRangeChange
+                onClick={() => handleTimeRangeChange(range)}
                 className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   timeRange === range
                     ? 'bg-blue-600 text-white'

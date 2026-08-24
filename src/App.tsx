@@ -234,7 +234,7 @@ const CurrencyTracker = () => {
       try {
         const startDate = getPastDate(370); 
         const targets = currencies.filter(c => c !== baseCurrency).join(',');
-        const url = `https://api.frankfurter.app/${startDate}..?from=${baseCurrency}&to=${targets}`;
+        const url = `https://api.frankfurter.dev/v1/${startDate}..?from=${baseCurrency}&to=${targets}`;
         
         const response = await fetch(url);
         if (!response.ok) throw new Error('Failed to fetch rates');
@@ -376,7 +376,7 @@ const CurrencyTracker = () => {
               <p>{stats.date}</p>
             </div>
             <div 
-              className="pb-1 cursor-pointer hover:opacity-80 transition-opacity relative"
+              className="p-1 cursor-pointer hover:opacity-80 transition-opacity relative"
               onClick={() => setSelectedCurrency(targetCurrency)}
               title="点击查看详细图表"
             >
